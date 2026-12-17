@@ -296,6 +296,11 @@
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -436,7 +441,7 @@
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -556,13 +561,14 @@
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -609,7 +615,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -644,8 +651,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -760,7 +765,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#humble">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#humble-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -910,6 +936,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -1050,7 +1081,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -1170,13 +1201,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -1223,7 +1255,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -1258,8 +1291,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -1374,7 +1405,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#jazzy">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#jazzy-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -1524,6 +1576,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -1664,7 +1721,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -1784,13 +1841,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -1837,7 +1895,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -1872,8 +1931,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -1988,7 +2045,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#kilted">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#kilted-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -2138,6 +2216,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -2278,7 +2361,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -2398,13 +2481,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -2451,7 +2535,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -2486,8 +2571,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -2602,7 +2685,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#lyrical">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#lyrical-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -2752,6 +2856,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -2892,7 +3001,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -3012,13 +3121,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -3065,7 +3175,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -3100,8 +3211,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -3216,7 +3325,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#rolling">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#rolling-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -3370,6 +3500,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -3510,7 +3645,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -3630,13 +3765,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -3683,7 +3819,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -3718,8 +3855,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -3834,7 +3969,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#ardent">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#ardent-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -3988,6 +4144,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -4128,7 +4289,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -4248,13 +4409,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -4301,7 +4463,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -4336,8 +4499,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -4452,7 +4613,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#bouncy">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#bouncy-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -4606,6 +4788,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -4746,7 +4933,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -4866,13 +5053,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -4919,7 +5107,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -4954,8 +5143,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -5070,7 +5257,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#crystal">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#crystal-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -5224,6 +5432,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -5364,7 +5577,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -5484,13 +5697,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -5537,7 +5751,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -5572,8 +5787,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -5688,7 +5901,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#eloquent">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#eloquent-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -5842,6 +6076,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -5982,7 +6221,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -6102,13 +6341,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -6155,7 +6395,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -6190,8 +6431,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -6306,7 +6545,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#dashing">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#dashing-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -6460,6 +6720,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -6600,7 +6865,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -6720,13 +6985,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -6773,7 +7039,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -6808,8 +7075,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -6924,7 +7189,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#galactic">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#galactic-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -7078,6 +7364,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -7218,7 +7509,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -7338,13 +7629,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -7391,7 +7683,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -7426,8 +7719,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -7542,7 +7833,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#foxy">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#foxy-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -7696,6 +8008,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -7836,7 +8153,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -7956,13 +8273,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -8009,7 +8327,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -8044,8 +8363,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -8160,7 +8477,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#iron">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#iron-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -8314,6 +8652,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -8463,7 +8806,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -8583,13 +8926,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -8636,7 +8980,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -8671,8 +9016,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -8787,7 +9130,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#lunar">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#lunar-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -8950,6 +9314,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -9099,7 +9468,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -9219,13 +9588,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -9272,7 +9642,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -9307,8 +9678,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -9423,7 +9792,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#jade">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#jade-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -9586,6 +9976,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -9735,7 +10130,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -9855,13 +10250,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -9908,7 +10304,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -9943,8 +10340,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -10059,7 +10454,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#indigo">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#indigo-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -10222,6 +10638,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -10371,7 +10792,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -10491,13 +10912,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -10544,7 +10966,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -10579,8 +11002,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -10695,7 +11116,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#hydro">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#hydro-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -10858,6 +11300,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -11007,7 +11454,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -11127,13 +11574,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -11180,7 +11628,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -11215,8 +11664,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -11331,7 +11778,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#kinetic">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#kinetic-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -11494,6 +11962,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -11643,7 +12116,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -11763,13 +12236,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -11816,7 +12290,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -11851,8 +12326,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -11967,7 +12440,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#melodic">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#melodic-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -12130,6 +12624,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/axiomatic_adapter_ros/">axiomatic_adapter_ros</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/socketcan_adapter/">socketcan_adapter</a>
             
           
@@ -12279,7 +12778,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-11-24
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-16
         </span>
       </td>
     </tr>
@@ -12399,13 +12898,14 @@ jQuery(function() {
 
 <p>Every model shares the 11-byte <code class="language-plaintext highlighter-rouge">AXIO</code> message header in <code class="language-plaintext highlighter-rouge">axiomatic_protocol.hpp</code>.
 Each model is a subclass of <code class="language-plaintext highlighter-rouge">AxiomaticModel</code> (<code class="language-plaintext highlighter-rouge">axiomatic_model.hpp</code>) in <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/</code> and <code class="language-plaintext highlighter-rouge">src/models/</code>.
-A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only, so it can be used without a socket.</p>
+A model takes bytes and <code class="language-plaintext highlighter-rouge">CanFrame</code>s only and returns CAN frames and raw data, so it can be used without a socket.</p>
 
 <h3 id="adding-a-model">Adding a model</h3>
 
 <ol>
   <li>Add <code class="language-plaintext highlighter-rouge">include/axiomatic_adapter/models/&lt;model&gt;.hpp</code> and <code class="language-plaintext highlighter-rouge">src/models/&lt;model&gt;.cpp</code> with a <code class="language-plaintext highlighter-rouge">&lt;model&gt;::&lt;Model&gt;</code> class deriving <code class="language-plaintext highlighter-rouge">AxiomaticModel</code>.
-Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry no CAN frames).
+Override <code class="language-plaintext highlighter-rouge">protocolId</code>, <code class="language-plaintext highlighter-rouge">encode</code> (build on <code class="language-plaintext highlighter-rouge">protocol::encodeMessage</code>), and <code class="language-plaintext highlighter-rouge">decodeMessage</code> (one message body; return <code class="language-plaintext highlighter-rouge">false</code> for Message IDs that carry neither CAN frames nor raw data).
+Override <code class="language-plaintext highlighter-rouge">supportsRawData</code> too: return <code class="language-plaintext highlighter-rouge">true</code> only if <code class="language-plaintext highlighter-rouge">decodeMessage</code> fills <code class="language-plaintext highlighter-rouge">DecodeResult::raw_data</code>, which tells <code class="language-plaintext highlighter-rouge">axiomatic_adapter_ros</code> and <code class="language-plaintext highlighter-rouge">loadman_driver</code> whether the model has serial data to publish.
 The base class <code class="language-plaintext highlighter-rouge">decode</code> splits the buffer into messages and calls <code class="language-plaintext highlighter-rouge">decodeMessage</code> for each.</li>
   <li>Add the source to the <code class="language-plaintext highlighter-rouge">axiomatic_adapter</code> library in <code class="language-plaintext highlighter-rouge">CMakeLists.txt</code>.</li>
   <li>Add its entry to <code class="language-plaintext highlighter-rouge">modelFactories</code> in <code class="language-plaintext highlighter-rouge">src/axiomatic_model.cpp</code>.</li>
@@ -12452,7 +12952,8 @@ ros2 run axiomatic_adapter axiomatic_socketcan_bridge vcan0 192.168.50.34 4000 <
   <span class="p">[](</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">AxiomaticAdapter</span><span class="o">::</span><span class="n">socket_error_string_t</span> <span class="cm">/*error*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/*do nothing*/</span> <span class="p">},</span>
   <span class="n">receive_timeout_ms</span><span class="p">,</span>
   <span class="cm">/*tcp_nodelay=*/</span><span class="nb">true</span><span class="p">,</span>  <span class="c1">// optional, defaults to true; see below</span>
-  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">()</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="n">std</span><span class="o">::</span><span class="n">make_unique</span><span class="o">&lt;</span><span class="n">polymath</span><span class="o">::</span><span class="n">can</span><span class="o">::</span><span class="n">ax142100a</span><span class="o">::</span><span class="n">Ax142100a</span><span class="o">&gt;</span><span class="p">(),</span>  <span class="c1">// optional, defaults to ax140900::Ax140900</span>
+  <span class="p">[](</span><span class="n">std</span><span class="o">::</span><span class="n">vector</span><span class="o">&lt;</span><span class="kt">uint8_t</span><span class="o">&gt;</span> <span class="cm">/*data*/</span><span class="p">)</span> <span class="p">{</span> <span class="cm">/* serial data of one TCP read, ax142100a only */</span> <span class="p">}</span>  <span class="c1">// optional</span>
 <span class="p">);</span>
 
 <span class="c1">// open the socket</span>
@@ -12487,8 +12988,6 @@ worst-case latency per individual frame. Useful only if you are pushing bulk
 data where overall throughput matters more than per-frame latency, or if the
 network path / receiving device cannot keep up at high PPS.</li>
 </ul>
-
-<p>If you have any doubt, leave it at the default.</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/polymathrobotics/socketcan_adapter/tree/main/axiomatic_adapter/README.md">see the full file</a></p>
 </div>
@@ -12603,7 +13102,28 @@ network path / receiving device cannot keep up at high PPS.</li>
           </div>
           <div class="card-body">
             
-              <em>No known dependants.</em>
+              <table class="table table-sm table-striped">
+                <thead>
+                  <th>Name</th>
+                  <th class="text-center">Deps</th>
+                </thead>
+                <tbody>
+                  
+                    
+                    
+                    <tr>
+                      <td><a href="/p/axiomatic_adapter_ros/#noetic">axiomatic_adapter_ros</a></td>
+                      <td class="text-center">
+                        
+                        <a href="/p/axiomatic_adapter_ros/#noetic-deps" class="endoftree">
+                          <span class="bi bi-arrow-right"></span>
+                        </a>
+                      </td>
+                    </tr>
+                    
+                  
+                </tbody>
+              </table>
             
           </div>
         </div>
@@ -13038,7 +13558,7 @@ jQuery(function() {
 
           <span class="username">ros-infrastructure/rosindex</span>
         </a>
-        <em class="d-none d-md-inline">| generated on 2026-11-28</em>
+        <em class="d-none d-md-inline">| generated on 2026-12-17</em>
       
       </div>
       <div style="float:right;">

@@ -371,6 +371,11 @@
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -521,7 +526,7 @@
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -657,16 +662,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -707,29 +733,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -1290,6 +1293,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -1440,7 +1448,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -1576,16 +1584,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -1626,29 +1655,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -2213,6 +2219,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -2363,7 +2374,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -2499,16 +2510,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -2549,29 +2581,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -3132,6 +3141,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -3282,7 +3296,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -3418,16 +3432,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -3468,29 +3503,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -4055,6 +4067,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -4205,7 +4222,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -4341,16 +4358,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -4391,29 +4429,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -4978,6 +4993,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -5128,7 +5148,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -5264,16 +5284,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -5314,29 +5355,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -5901,6 +5919,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -6051,7 +6074,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -6187,16 +6210,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -6237,29 +6281,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -6824,6 +6845,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -6974,7 +7000,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -7110,16 +7136,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -7160,29 +7207,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -7747,6 +7771,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -7897,7 +7926,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -8033,16 +8062,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -8083,29 +8133,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -8670,6 +8697,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -8820,7 +8852,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -8956,16 +8988,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -9006,29 +9059,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -9593,6 +9623,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -9743,7 +9778,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -9879,16 +9914,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -9929,29 +9985,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -10516,6 +10549,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -10666,7 +10704,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -10802,16 +10840,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -10852,29 +10911,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -11439,6 +11475,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -11589,7 +11630,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -11725,16 +11766,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -11775,29 +11837,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -12362,6 +12401,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -12521,7 +12565,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -12657,16 +12701,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -12707,29 +12772,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -13303,6 +13345,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -13462,7 +13509,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -13598,16 +13645,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -13648,29 +13716,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -14244,6 +14289,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -14403,7 +14453,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -14539,16 +14589,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -14589,29 +14660,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -15185,6 +15233,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -15344,7 +15397,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -15480,16 +15533,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -15530,29 +15604,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -16126,6 +16177,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -16285,7 +16341,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -16421,16 +16477,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -16471,29 +16548,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -17067,6 +17121,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -17226,7 +17285,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -17362,16 +17421,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -17412,29 +17492,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -18008,6 +18065,11 @@ jQuery(function() {
           
             
             
+              <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_husarion_ugv/">ros2_medkit_husarion_ugv</a>
+            
+          
+            
+            
               <a class="badge text-bg-primary pkg-label" href="/p/ros2_medkit_lerobot/">ros2_medkit_lerobot</a>
             
           
@@ -18167,7 +18229,7 @@ jQuery(function() {
       <td style="white-space: nowrap;" class="text-end"><b>Last Updated</b></div>
       <td>
         
-          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-05
+          <span class="badge text-bg-secondary"><span class="bi bi-clock"></span> 2026-12-17
         </span>
       </td>
     </tr>
@@ -18303,16 +18365,37 @@ the form that lets a fault (and its snapshots / rosbag) associate with the
 entity in the SOVD tree. Each node gets its own per-node <code class="language-plaintext highlighter-rouge">FaultReporter</code> and
 therefore its own client-side debounce.</li>
   <li>
-<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
+<code class="language-plaintext highlighter-rouge">fault_code</code> is auto-generated as <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;WORDS&gt;_&lt;HASH&gt;</code>, for
+example <code class="language-plaintext highlighter-rouge">LOG_ROBOT3_CONTROLLER_SERVER_FAILED_TO_MAKE_PROGRESS_e9897eb8</code>. <code class="language-plaintext highlighter-rouge">&lt;HASH&gt;</code> is a fixed
 FNV-1a 32-bit digest (8 lowercase hex) of a normalized message template
-(numbers / hex / paths stripped, isolated single ASCII letters dropped) so the
+(numbers and punctuation, slashes included, become separators; isolated single
+ASCII letters dropped; the letters of path words and hex values are kept) so the
 same logical message maps to the same code across occurrences. Every character
 outside ASCII is kept as part of a word: letters (Japanese, Arabic, accented
 Latin…), so messages in any language get their own codes, and symbols too
 (<code class="language-plaintext highlighter-rouge">°</code>, <code class="language-plaintext highlighter-rouge">µ</code>, <code class="language-plaintext highlighter-rouge">±</code>, <code class="language-plaintext highlighter-rouge">→</code>): <code class="language-plaintext highlighter-rouge">Motor temperature 85°C exceeds limit</code> has the template
 <code class="language-plaintext highlighter-rouge">motor temperature °c exceeds limit</code>. Only ASCII letters are lowercased. <code class="language-plaintext highlighter-rouge">&lt;NODE&gt;</code> is the
-upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. The 8-hex hash is never truncated; if the 64-char
-cap is hit the node part is trimmed instead.</li>
+upper-snake of <code class="language-plaintext highlighter-rouge">source_id</code>. <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> are the leading words of the message,
+normalized the same way, in upper case, so a reader sees what went wrong
+without opening the fault. They are whole words only, and only words made of
+ASCII letters: a word with any other character is skipped, so a message in
+another script has no <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and keeps <code class="language-plaintext highlighter-rouge">&lt;PREFIX&gt;_&lt;NODE&gt;_&lt;HASH&gt;</code>. One
+difference from the template: an apostrophe (<code class="language-plaintext highlighter-rouge">'</code> or <code class="language-plaintext highlighter-rouge">’</code>) with at least two
+letters before it and a letter after it joins them, so <code class="language-plaintext highlighter-rouge">Can't accept new action goals</code> gives <code class="language-plaintext highlighter-rouge">CANT_ACCEPT_...</code>. The
+template splits it into <code class="language-plaintext highlighter-rouge">can t</code> and drops the lone <code class="language-plaintext highlighter-rouge">t</code>, which would read
+<code class="language-plaintext highlighter-rouge">CAN_ACCEPT</code>, the opposite. A lone letter before it is not joined: <code class="language-plaintext highlighter-rouge">Host A's
+link is down</code> and <code class="language-plaintext highlighter-rouge">Host B's link is down</code> keep one code. So occurrences of one
+message keep one code, as before, and the only messages that shared a code and
+no longer do differ in a contraction ending in one letter (<code class="language-plaintext highlighter-rouge">can't</code> and <code class="language-plaintext highlighter-rouge">can</code>).
+The 8-hex hash is never truncated. Within
+the 64-char cap the node part comes first (trimmed only when it alone does not
+fit), and the words fill what is left, stopping before the first word that
+does not fit; a long node name therefore gets fewer words or none.
+With words in the code, a fault manager pattern with <code class="language-plaintext highlighter-rouge">*</code> on both sides can
+match a log fault by its message: <code class="language-plaintext highlighter-rouge">*_COMM_*</code> matches
+<code class="language-plaintext highlighter-rouge">LOG_SERIAL_DRIVER_LOST_COMM_WITH_MOTOR_CONTROLLER_&lt;HASH&gt;</code>, so a hierarchical
+rule with <code class="language-plaintext highlighter-rouge">mute_symptoms</code> mutes it. <code class="language-plaintext highlighter-rouge">readable_codes: false</code> drops <code class="language-plaintext highlighter-rouge">&lt;WORDS&gt;</code> and
+gives the codes of earlier releases.</li>
 </ul>
 
 <h3 id="namespaced-nodes">Namespaced nodes</h3>
@@ -18353,29 +18436,6 @@ is never cooled here (that would starve its LocalFilter threshold counting),
 and keying on severity means a <code class="language-plaintext highlighter-rouge">WARN</code> never suppresses a same-message <code class="language-plaintext highlighter-rouge">ERROR</code>
 escalation.</li>
 </ol>
-
-<p>Whether a forwarded fault then shows as <code class="language-plaintext highlighter-rouge">PREFAILED</code> (suspected) or <code class="language-plaintext highlighter-rouge">CONFIRMED</code>
-is a separate, gateway-side decision driven by the FaultManager’s
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> - not by this bridge and not by the client-side
-LocalFilter. For visible-but-quiet WARNs, launch the FaultManager with a low
-<code class="language-plaintext highlighter-rouge">confirmation_threshold</code> (or an entity threshold for <code class="language-plaintext highlighter-rouge">LOG_*</code> codes).</p>
-
-<h2 id="hard-limitations-by-construction">Hard limitations (by construction)</h2>
-
-<ul>
-  <li>Only sees logs that reach <code class="language-plaintext highlighter-rouge">/rosout</code> via rclcpp from a still-alive node.
-Console-only loggers (e.g. some Micro XRCE-DDS / non-rclcpp loggers) are
-invisible.</li>
-  <li>A node that crashes hard may not flush its final log to <code class="language-plaintext highlighter-rouge">/rosout</code>, so the
-terminating ERROR can be missed. Process-death detection belongs to a
-separate liveliness bridge, not here.</li>
-</ul>
-
-<h2 id="run-it">Run it</h2>
-
-<p>```bash</p>
-<h1 id="next-to-an-existing-stack--the-medkit-gatewayfault_manager">next to an existing stack + the medkit gateway/fault_manager</h1>
-<p>ros2 launch ros2_medkit_log_bridge log_bridge.launch.py</p>
 
 <p>File truncated at 100 lines <a href="https://github.com/selfpatch/ros2_medkit/tree/main/src/ros2_medkit_log_bridge/README.md">see the full file</a></p>
 </div>
@@ -19146,7 +19206,7 @@ jQuery(function() {
 
           <span class="username">ros-infrastructure/rosindex</span>
         </a>
-        <em class="d-none d-md-inline">| generated on 2026-12-07</em>
+        <em class="d-none d-md-inline">| generated on 2026-12-17</em>
       
       </div>
       <div style="float:right;">
